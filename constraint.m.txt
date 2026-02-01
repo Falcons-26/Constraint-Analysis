@@ -1,0 +1,138 @@
+% wing_constraint_analysis.m
+% MATLAB version of your Python constraint analysis script
+% Internal calculations in SI units
+% Wing loading displayed in IMPERIAL units (lbf/in^2)
+
+close all; clear; clc;
+
+%% ---------------- INPUTS ----------------
+rho = 1.225;
+miu = 1.81e-5;
+Re_w = 150000;
+Re_f = 250000;
+
+b_values = input('Enter wingspans (vector) e.g. [1.2 1.6]: ');
+b_w = input('Enter fuselage span: ');
+S_G = input('Enter ground roll distance (m): ');
+Vv = input('Enter rate of climb (m/s): ');
+X = input('Enter chordwise location of max thickness of wing airfoil (x/c): ');
+T = input('Enter thickness-to-chord ratio of wing airfoil (t/c): ');
+X1 = input('Enter chordwise location of max thickness of fuselage airfoil (x/c): ');
+T1 = input('Enter thickness-to-chord ratio of fuselage airfoil (t/c): ');
+V_stall = input('Enter stall speed (m/s): ');
+W_kg = input('Enter total weight (kg): ');
+a0_w = input('Enter zero-lift angle a0 of wing airfoil (deg): ');
+am_w = input('Enter stall angle am of wing airfoil (deg): ');
+a0_f = input('Enter zero-lift angle a0 of fuselage airfoil (deg): ');
+am_f = input('Enter stall angle am of fuselage airfoil (deg): ');
+Cl2_w = input('Enter slope of 2D Cl-aoa of wing (per deg): ');
+Cl2_f = input('Enter slope of 2D Cl-aoa of fuselage (per deg): ');
+o = input('Enter sweep angle at quarter chord (deg): ');
+j = input('Enter taper ratio: ');
+
+%% Wing loading range (SI)
+ws = linspace(1, 250, 500);    % N/m^2
+W = W_kg * 9.81;               % N
+
+%% Convert wing loading to lbf/in^2 (psi) for plotting
+ws_psi = ws * 0.0001450377;    % lbf/in^2
+
+figure('Color','w');
+hold on; grid on;
+
+for b = b_values
+
+    %% Wing area and aspect ratio
+    S = W ./ ws;
+    A_w = b.^2 ./ S;
+
+    %% Fuselage aspect ratio
+    A_f = (b_w).^2 ./ S;
+
+    %% Oswald efficiency
+    f = 0.005 * (1 + 1.5*(j-0.6)^2);
+    e = 1 ./ (1 + ((0.142 + f .* A_w .* (10*T).^0.33) ./ (cosd(o).^2)) ...
+        + (0.1 ./ ((4 + A_w).^0.8)));
+    e1 = 1 ./ (1 + ((0.142 + f .* A_f .* (10*T1).^0.33) ./ (cosd(o).^2)) ...
+        + (0.1 ./ ((4 + A_f).^0.8)));
+
+    %% Induced drag factor
+    k_w = 1 ./ (pi .* e .* A_w);
+
+    %% CL_max
+    Cl3_w = Cl2_w ./ (1 + (Cl2_w ./ (pi .* e .* A_w)));
+    CL_maxw = Cl3_w .* (am_w - a0_w);
+
+    Cl3_f = Cl2_f ./ (1 + (Cl2_f ./ (pi .* e1 .* A_f)));
+    CL_maxf = Cl3_f .* (am_f - a0_f);
+
+    CL_max = 0.9*CL_maxw + 0.1*CL_maxf;
+    CL_TO = CL_max;
+
+    %% Speeds
+    V_climb = 1.2 * V_stall;
+    V_cruise = 1.3 * V_stall;
+
+    q1 = 0.5 * rho * V_climb.^2;
+    q2 = 0.5 * rho * V_cruise.^2;
+
+    %% Cdmin
+    Cf_w = 0.074 / (Re_w^0.2);
+    Cf_f = 0.074 / (Re_f^0.2);
+
+    kf_w = ((1 + (0.6*T)/X) + 100*T^4);
+    kf_f = ((1 + (0.6*T1)/X1) + 100*T1^4);
+
+    Cdmin = 0.8*(2*Cf_w*(1+kf_w)) + 0.2*(2*Cf_f*(1+kf_f));
+    CD_TO = Cdmin + k_w .* (CL_TO.^2);
+
+    %% Thrust available
+    V_t = sqrt((2 * W .* A_w) ./ (rho * b^2 .* CL_max));
+    TW_avail = 2*(((0.00157968 / W) .* (V_t.^2)) ...
+              + ((-0.270201 / W) .* V_t) + (6.44684/W));
+
+    %% Constraints
+    TW_takeoff = ((0.123 ./ (rho * CL_max .* S_G)) .* ws) ...
+               + ((0.605 ./ CL_max) .* (CD_TO - 0.04*CL_TO)) + 0.04;
+
+    TW_climb = (Vv ./ V_climb) + (q1 ./ ws).*Cdmin + (k_w ./ q1).*ws;
+    TW_cruise = (q2 .* Cdmin) ./ ws + (k_w ./ q2).*ws;
+
+    %% ---------------- PLOTS (IMPERIAL X-AXIS) ----------------
+    plot(ws_psi, TW_takeoff, 'LineWidth',1.5, ...
+        'Color',[45 41 98]/255, 'DisplayName','Takeoff');
+
+    plot(ws_psi, TW_climb, 'LineWidth',1.5, ...
+        'Color',[66 61 145]/255, 'DisplayName','Climb');
+
+    plot(ws_psi, TW_cruise, 'LineWidth',1.5, ...
+        'Color',[168 141 252]/255, 'DisplayName','Cruise');
+
+    plot(ws_psi, TW_avail, 'LineWidth',1.4, ...
+        'Color',[133 116 255]/255, 'DisplayName','Thrust Available');
+end
+
+%% Axis labels
+xlabel('Wing Loading W/S (lbf/in^2)','Color','k');
+ylabel('Thrust-to-Weight Ratio T/W','Color','k');
+
+ax = gca;
+ax.XColor = 'k';
+ax.YColor = 'k';
+
+%% Axis limits and ticks
+ax.YLim = [0 1];
+ax.YTick = 0:0.2:1;
+
+%% Background and grid
+ax.Color = 'w';
+ax.GridColor = 'k';
+ax.GridAlpha = 1;
+
+%% Remove extra margins
+ax.LooseInset = max(ax.TightInset,0);
+
+%% Legend
+lgd = legend('Location','bestoutside');
+lgd.Color = 'w';
+lgd.TextColor = 'k';
